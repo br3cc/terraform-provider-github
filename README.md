@@ -1,45 +1,59 @@
-# Terraform Provider GitHub
+# GitHub Enterprise Cloud check for PR #3443
 
-|<img src="https://cloud.githubusercontent.com/assets/98681/24211275/c4ebd04e-0ee8-11e7-8606-061d656a42df.png" width="72" height="" alt="GitHub Logo"> | <img src="https://raw.githubusercontent.com/hashicorp/terraform-website/d841a1e5fca574416b5ca24306f85a0f4f41b36d/content/source/assets/images/logo-terraform-main.svg" width="300px" alt="Terraform Logo">|
+The goal is to see what GitHub returns for the same allow-list entry before and after deletion, then verify Terraform's behavior on the proposed provider code. The report contains a summary of the responses. No report is uploaded.
 
-> [!NOTE]
-> **Temporary contribution model:** To keep maintenance sustainable, this repository is currently using an **issue-first model** and only accepting pull requests from collaborators with write access. Please [open an issue](https://github.com/integrations/terraform-provider-github/issues/new/choose) for bug reports or feature requests, and add 👍 reactions or details to existing issues to help us prioritize. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+## Before you start
 
-This provider manages GitHub resources — repositories, teams, branch protections, actions secrets/variables, organization settings, rulesets, deploy keys, webhooks, and more — using Terraform. It supports both GitHub.com and GitHub Enterprise Server via the REST and GraphQL APIs.
+- Use an approved **disposable GitHub Enterprise Cloud organization** where you are an organization owner. Only use write modes if the list is already empty, enforcement is already disabled and nobody else is changing settings. Keep production and enterprise policies intact. If a policy prevents testing, use the read-only options below.
+- Use an authorized credential and network. The provider documentation suggests a classic PAT with `admin:org` if your workplace permits it. That scope is broad. Prefer a short-lived credential for a dedicated test identity. Follow [GitHub's SSO instructions](https://docs.github.com/en/enterprise-cloud@latest/authentication/authenticating-with-single-sign-on/authorizing-a-personal-access-token-for-use-with-single-sign-on) if applicable. Check [organization permissions and restrictions](https://docs.github.com/en/enterprise-cloud@latest/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/managing-allowed-ip-addresses-for-your-organization).
+- Extract the ZIP into a private folder on the test computer. Review `capture.py` before using it. Open a terminal there. Use Python 3.9+ with the standard library. On Windows substitute `py -3` for `python3`. Use an interactive terminal, without transcript logging. Credentials are prompted with echo off. Never put them on the command line.
+- Replace `ORG` with the organization login and `SLUG` with the enterprise slug. For GitHub Enterprise Cloud with data residency, append `--host YOURSUBDOMAIN.ghe.com` to the command. The default is github.com. Python needs direct HTTPS connectivity to the [GraphQL endpoint](https://docs.github.com/en/enterprise-cloud@latest/graphql/guides/forming-calls-with-graphql).
+- Optional metadata flag `--credential classic`, `--credential fine-grained` or `--credential app` labels the primary token type. It grants no permissions. Only use an already approved access token, never an app key.
 
-See the [GitHub Provider page on the Terraform Registry](https://registry.terraform.io/providers/integrations/github/) for installation and documentation.
+## Pick one run
 
-## Quick Start
+**Most evidence in one session** requires Go 1.27+ and Terraform CLI on PATH. Go needs access to dependencies through your normal module cache or authorized proxy. It compiles the bundled source before asking for a token.
 
-```hcl
-provider "github" {
-  owner = "my-org"
-}
-
-resource "github_repository" "example" {
-  name        = "example-repo"
-  description = "Managed by Terraform"
-  visibility  = "private"
-}
+```sh
+python3 capture.py --org ORG --sandbox --enterprise SLUG
 ```
 
-## Requirements
+1. The script asks you to confirm the organization. It requires admin access, disabled enforcement and an empty list before writing. It never changes enforcement.
+2. It creates one inactive entry, changes its IP in place, renames it while disabled and clears its name. It attempts cleanup using only the ID returned by create. It issues the provider's exact lookup immediately after deletion and again at roughly 2 and 10 seconds. An independent list query checks that the sandbox is empty.
+3. **Adding `--enterprise SLUG` runs a separate test that temporarily creates an active entry.** It runs only `TestAccGithubOrganizationIpAllowListEntry` from the bundled provider, using the primary token in the child process environment. It checks three imports, the update plan, stable ID across edits, disabled rename, name removal, default activation and destroy. It rechecks the empty list independently. No provider installation or checkout is required.
 
-- [Terraform](https://www.terraform.io/downloads.html) 1.x
-- [Go](https://golang.org/doc/install) 1.26.x (to build the provider plugin)
+**Python only** runs steps 1 and 2. Use this if active entries are undesirable or if the build cannot run.
 
-## Usage
+```sh
+python3 capture.py --org ORG --sandbox
+```
 
-Detailed documentation for the GitHub provider can be found in the [Terraform Registry](https://registry.terraform.io/providers/integrations/github).
+**Optional high-value comparison**. Append `--compare-reader` to either command if you already have a second authorized test credential that can resolve the organization but is expected to lack allow-list access. The script queries the same live ID with that credential, bracketed by owner reads. It uses the second credential for one read only. Do not revoke access or change policy to arrange this. If both credentials see the entry, the comparison cannot tell us how denied reads behave.
 
-## Contributing
+## Read-only alternatives
 
-For instructions on how to contribute to the GitHub Terraform provider, see the [Contributing Guide](CONTRIBUTING.md).
+```sh
+python3 capture.py --org ORG
+python3 capture.py --org ORG --known-id deleted
+python3 capture.py --org ORG --known-id live --compare-reader
+```
 
-## Roadmap
+The first command checks availability and permissions only. The second needs a real GraphQL ID from a previously deleted entry in that organization. The last needs an existing organization-owned entry ID and two approved credentials. Omit `--compare-reader` for a single live read. The node ID is prompted locally. Do not guess IDs or send state files. A fabricated ID can exercise a different error path.
 
-This project uses [Milestones](https://github.com/integrations/terraform-provider-github/milestones) to scope upcoming features and bug fixes. Issues that receive the most recent discussion or the most reactions will be more likely to be included in an upcoming release.
+## Check cleanup and return the evidence
 
-## Support
+After **any** write attempt, including a timeout or interruption, verify the sandbox list in the GitHub UI before leaving. If cleanup failed, identify only this run's disposable entries using the local reference and the following values. Names can be empty after the last edit. Do not delete an entry of uncertain origin.
 
-GitHub Support does not provide support for this integration. This is a community-supported project. GitHub's SDK team triages issues and PRs periodically.
+| Phase | Initial range | Updated range | Possible names |
+| --- | --- | --- | --- |
+| Python, inactive | `192.0.2.64/28` | `198.51.100.64/28` | Printed `pr3443-…` name, same with `-new`, empty |
+| Terraform, initially active | `192.0.2.0/24` | `198.51.100.0/24` | Test entry, Updated entry, Renamed while disabled, empty |
+
+Revoke temporary test credentials per workplace policy. Review the new `pr3443-*.json` and share **only that report** if allowed. It includes booleans about settings and ownership, response shapes, error categories, timing, and test results. No tokens, logins, node IDs, hostnames, IP values or raw messages are copied to the report. Keep terminal output, logs, authorization headers and Terraform state private. A failure report is useful too. If a message is classified as `other` or Terraform fails, a manually sanitized description of the failure can help. Omit identifying details.
+
+- `completed` means the capture finished. Check `acceptance` separately. Only `passed` counts as a passing acceptance run.
+- For each lookup, inspect `http`, `data`, `org_resolved`, `node`, `errors_field` and `errors` together. An absent data object is a different case from a missing key inside an otherwise successful data object.
+- The precise case of interest is HTTP 200 with object data, resolved organization, `node` marked `omitted` and no errors. Explicit `null` is distinct. Missing-node errors classified as `exact` or `exact_with_period` match the provider's expected message **including the queried ID**. The report retains error order.
+- If the limited reader gets the same apparent absence as a deleted entry while both owner reads succeed, the provider may clear state on lost permissions. A successful run only describes the tested credential and environment.
+
+The source snapshot includes the Go package, internal helpers, module files and license from revision `868467ead10a9a3d45a71d808ebb899db8326863` of the continuation of [integrations/terraform-provider-github#3443](https://github.com/integrations/terraform-provider-github/pull/3443). The probe is separate from the proposed provider code.

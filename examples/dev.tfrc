@@ -1,9 +1,0 @@
-provider_installation {
-  dev_overrides {
-    "integrations/github" = "$HOME/go/bin/"
-  }
-
-  direct {
-    exclude = ["registry.terraform.io/hashicorp/github"]
-  }
-}

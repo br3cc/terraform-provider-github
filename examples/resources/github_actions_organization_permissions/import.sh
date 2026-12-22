@@ -1,1 +1,0 @@
-terraform import github_actions_organization_permissions.example org-name

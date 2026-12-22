@@ -1,8 +1,0 @@
-line_ending: lf
-formatter:
-  type: basic
-  line_ending: lf
-  retain_line_breaks_single: true
-  eof_newline: true
-  force_quote_style: double
-  max_line_length: 0
