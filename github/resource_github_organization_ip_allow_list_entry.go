@@ -231,6 +231,9 @@ func resourceGithubOrganizationIpAllowListEntryRead(ctx context.Context, d *sche
 }
 
 func resourceGithubOrganizationIpAllowListEntryUpdate(ctx context.Context, d *schema.ResourceData, m any) diag.Diagnostics {
+	// Otherwise the SDK records the planned IP even when the update fails.
+	d.Partial(true)
+
 	meta, diags := organizationIPEntryOwner(m)
 	if diags.HasError() {
 		return diags
@@ -270,6 +273,7 @@ func resourceGithubOrganizationIpAllowListEntryUpdate(ctx context.Context, d *sc
 	if updated == nil || updated.UpdatedAt == "" {
 		return diag.Errorf("GitHub returned no update timestamp for IP allow list entry %q", d.Id())
 	}
+	d.Partial(false)
 	if err := d.Set("updated_at", updated.UpdatedAt); err != nil {
 		return diag.FromErr(err)
 	}

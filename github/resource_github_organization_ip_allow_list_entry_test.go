@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	sdkterraform "github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/compare"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
@@ -306,6 +307,28 @@ func TestOrganizationIPEntryMissing(t *testing.T) {
 	}
 	if diags := res.DeleteContext(t.Context(), d, owner); diags.HasError() {
 		t.Fatal(diags)
+	}
+}
+
+func TestOrganizationIPEntryFailedUpdatePreservesState(t *testing.T) {
+	owner, d := testOrganizationIPEntry(t, "other", "")
+	d.SetId("entry")
+	res := resourceGithubOrganizationIpAllowListEntry()
+	ctx := t.Context()
+
+	// Apply without a refresh so the update itself detects the foreign owner.
+	state := d.State()
+	config := sdkterraform.NewResourceConfigRaw(map[string]any{"ip": "198.51.100.1", "name": "old"})
+	diff, err := res.Diff(ctx, state, config, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, diags := res.Apply(ctx, state, diff, owner)
+	if !diags.HasError() || !strings.Contains(diags[0].Summary, "does not belong") {
+		t.Fatalf("expected an ownership error, got %v", diags)
+	}
+	if got == nil || got.Attributes["ip"] != "192.0.2.1" {
+		t.Fatalf("failed update changed the IP: %v", got)
 	}
 }
 
